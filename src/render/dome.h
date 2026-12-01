@@ -67,6 +67,30 @@ inline vec2 fisheye(vec3 d)
   return {r * d.x / h, -r * d.y / h};
 }
 
+inline vec3 fisheye_to_direction(vec2 p)
+{
+  float r = std::sqrt(p.x * p.x + p.y * p.y);
+  float theta = r * 0.5f * pi;
+  float hx = r > 1e-7f ? p.x / r : 0.f;
+  float hy = r > 1e-7f ? p.y / r : -1.f;
+  float s = std::sin(theta);
+  return {s * hx, -s * hy, std::cos(theta)};
+}
+
+inline float angle_between(vec3 a, vec3 b)
+{
+  return std::acos(std::fmax(-1.f, std::fmin(1.f, dot(normalize(a), normalize(b)))));
+}
+
+// Unit tangent at d pointing toward the zenith along the dome. At the zenith
+// itself it points to the back, which reads upright for someone facing front.
+inline vec3 radial_up(vec3 d)
+{
+  vec3 up{0.f, 0.f, 1.f};
+  vec3 t = up - d * dot(up, d);
+  return dot(t, t) < 1e-8f ? vec3{0.f, -1.f, 0.f} : normalize(t);
+}
+
 inline vec3 slerp(vec3 a, vec3 b, float t)
 {
   float c = std::fmax(-1.f, std::fmin(1.f, dot(a, b)));

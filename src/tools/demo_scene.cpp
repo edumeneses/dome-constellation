@@ -14,13 +14,6 @@ const vec3 team_colors[] = {
 };
 const vec3 neutral{0.70f, 0.72f, 0.78f};
 
-vec3 radial_up(vec3 d)
-{
-  vec3 up{0.f, 0.f, 1.f};
-  vec3 t = up - d * dot(up, d);
-  return dot(t, t) < 1e-6f ? vec3{0.f, 1.f, 0.f} : normalize(t);
-}
-
 struct Rng
 {
   std::mt19937 gen;

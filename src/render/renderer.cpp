@@ -178,6 +178,7 @@ bool Renderer::reload_shaders()
   ok &= build(m_up, "fullscreen.vert", "bloom_up.frag");
   ok &= build(m_composite, "fullscreen.vert", "composite.frag");
   ok &= build(m_preview_prog, "fullscreen.vert", "preview.frag");
+  ok &= build(m_present, "fullscreen.vert", "present.frag");
   return ok;
 }
 
@@ -206,7 +207,7 @@ bool Renderer::init(int dome_size, const std::filesystem::path& shader_dir, floa
 
 void Renderer::shutdown()
 {
-  for (auto* p : {&m_sky, &m_planet, &m_spark, &m_down, &m_up, &m_composite, &m_preview_prog})
+  for (auto* p : {&m_sky, &m_planet, &m_spark, &m_down, &m_up, &m_composite, &m_preview_prog, &m_present})
     if (p->id)
       glDeleteProgram(p->id);
   destroy(m_background);
@@ -273,6 +274,7 @@ void Renderer::render(const Frame& frame)
     g.ring[0] = p.ring_inner;
     g.ring[1] = p.ring_outer;
     g.ring[2] = p.ring_opacity;
+    g.ring[3] = p.label;
     planets.push_back(g);
   }
 
@@ -365,13 +367,8 @@ void Renderer::render(const Frame& frame)
   glGenerateTextureMipmap(m_ldr.tex);
 }
 
-void Renderer::render_seat_preview(const SeatView& view, int width, int height)
+void Renderer::set_preview_uniforms(const SeatView& view, float aspect)
 {
-  if (m_preview.w != width || m_preview.h != height)
-  {
-    destroy(m_preview);
-    m_preview = make_target(width, height, GL_RGBA8);
-  }
   float yaw = view.yaw_deg * deg, pitch = view.pitch_deg * deg;
   vec3 forward{std::cos(pitch) * std::sin(yaw), std::cos(pitch) * std::cos(yaw), std::sin(pitch)};
   vec3 right = normalize(cross(forward, vec3{0.f, 0.f, 1.f}));
@@ -383,12 +380,43 @@ void Renderer::render_seat_preview(const SeatView& view, int width, int height)
   glProgramUniform3f(id, m_preview_prog.loc("u_up"), up.x, up.y, up.z);
   glProgramUniform3f(id, m_preview_prog.loc("u_forward"), forward.x, forward.y, forward.z);
   glProgramUniform1f(id, m_preview_prog.loc("u_tan_half_fov"), std::tan(0.5f * view.hfov_deg * deg));
-  glProgramUniform1f(id, m_preview_prog.loc("u_aspect"), float(width) / float(height));
+  glProgramUniform1f(id, m_preview_prog.loc("u_aspect"), aspect);
+}
+
+void Renderer::render_seat_preview(const SeatView& view, int width, int height)
+{
+  if (m_preview.w != width || m_preview.h != height)
+  {
+    destroy(m_preview);
+    m_preview = make_target(width, height, GL_RGBA8);
+  }
+  set_preview_uniforms(view, float(width) / float(height));
   glBindVertexArray(m_vao);
   glDisable(GL_BLEND);
-  glUseProgram(id);
+  glUseProgram(m_preview_prog.id);
   glBindTextureUnit(0, m_ldr.tex);
   fullscreen(m_preview);
+}
+
+void Renderer::present(int width, int height, bool preview, const SeatView& view)
+{
+  glBindVertexArray(m_vao);
+  glDisable(GL_BLEND);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+  glViewport(0, 0, width, height);
+  glBindTextureUnit(0, m_ldr.tex);
+  if (preview)
+  {
+    set_preview_uniforms(view, float(width) / float(std::max(height, 1)));
+    glUseProgram(m_preview_prog.id);
+  }
+  else
+  {
+    glProgramUniform1i(m_present.id, m_present.loc("u_tex"), 0);
+    glProgramUniform2f(m_present.id, m_present.loc("u_window"), float(width), float(height));
+    glUseProgram(m_present.id);
+  }
+  glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
 void Renderer::read_rgba(GLuint texture, int level, int width, int height, std::vector<std::uint8_t>& out)

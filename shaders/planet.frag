@@ -176,6 +176,46 @@ vec3 spin_z(vec3 v, float a)
   return vec3(c * v.x - s * v.y, s * v.x + c * v.y, v.z);
 }
 
+float segment_dist(vec2 p, vec2 a, vec2 b)
+{
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
+float digit_dist(vec2 p, int digit)
+{
+  const int masks[10] = int[10](0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F);
+  int m = masks[clamp(digit, 0, 9)];
+  const vec2 A = vec2(0.0, 1.0), B = vec2(0.5, 1.0), C = vec2(0.5, 0.5);
+  const vec2 D = vec2(0.0, 0.5), E = vec2(0.0, 0.0), F = vec2(0.5, 0.0);
+  float dd = 1e9;
+  if ((m & 1) != 0) dd = min(dd, segment_dist(p, A, B));
+  if ((m & 2) != 0) dd = min(dd, segment_dist(p, B, C));
+  if ((m & 4) != 0) dd = min(dd, segment_dist(p, C, F));
+  if ((m & 8) != 0) dd = min(dd, segment_dist(p, E, F));
+  if ((m & 16) != 0) dd = min(dd, segment_dist(p, D, E));
+  if ((m & 32) != 0) dd = min(dd, segment_dist(p, A, D));
+  if ((m & 64) != 0) dd = min(dd, segment_dist(p, D, C));
+  return dd;
+}
+
+float number_dist(vec2 p, int value)
+{
+  value = clamp(value, 0, 9999);
+  int n = value >= 1000 ? 4 : value >= 100 ? 3 : value >= 10 ? 2 : 1;
+  float pitch = 0.72;
+  float x0 = -0.5 * (float(n) * 0.5 + float(n - 1) * 0.22);
+  float dd = 1e9;
+  int v = value;
+  for (int i = n - 1; i >= 0; --i)
+  {
+    dd = min(dd, digit_dist(p - vec2(x0 + float(i) * pitch, -0.5), v % 10));
+    v /= 10;
+  }
+  return dd;
+}
+
 void main()
 {
   Planet pl = planets[v_index];
@@ -342,5 +382,29 @@ void main()
   result = sphere + result * (1.0 - sphere.a);
   if (ring_front)
     result = ring_layer + result * (1.0 - ring_layer.a);
+  if (pl.ring.w >= 0.0)
+  {
+    vec3 up_t = abs(P.z) > 0.9999 ? vec3(0.0, -1.0, 0.0) : normalize(vec3(0.0, 0.0, 1.0) - P * P.z);
+    vec3 right_t = normalize(cross(P, up_t));
+    vec3 w = d / max(b, 1e-4) - P;
+    float H = max(0.62 * R, sin(1.25 * PI / 180.0));
+    vec2 lp = vec2(dot(w, right_t), dot(w, up_t)) / H;
+    float dist = number_dist(lp, int(pl.ring.w));
+    float aa = pix / H;
+    float stroke = 0.075;
+    float text = 1.0 - smoothstep(stroke - aa, stroke + aa, dist);
+    float outline = 1.0 - smoothstep(stroke + 0.11 - aa, stroke + 0.11 + aa, dist);
+    vec3 tc = (owned > 0.5 ? mix(team, vec3(1.0), 0.6) : vec3(0.82)) * 1.25;
+    float backing = 0.75;
+    if (body == BODY_STAR)
+    {
+      tc = owned > 0.5 ? team * 0.25 : vec3(0.02);
+      backing = 0.0;
+    }
+    vec4 shadow = vec4(0.0, 0.0, 0.0, backing * outline);
+    result = shadow + result * (1.0 - shadow.a);
+    vec4 glyph = vec4(tc * text, text);
+    result = glyph + result * (1.0 - glyph.a);
+  }
   out_color = any(isnan(result)) || any(isinf(result)) ? vec4(0.0) : result;
 }

@@ -3,3 +3,5 @@ out/
 *.swp
 .cache/
 compile_commands.json
+backups/
+*.backupclaude

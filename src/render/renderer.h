@@ -35,6 +35,7 @@ struct PlanetVisual
   float ring_inner = 0.f;
   float ring_outer = 0.f;
   float ring_opacity = 0.f;
+  float label = -1.f;
 };
 
 struct Spark
@@ -93,6 +94,7 @@ public:
   GLuint dome_texture() const { return m_ldr.tex; }
   GLuint dome_framebuffer() const { return m_ldr.fbo; }
   GLuint preview_texture() const { return m_preview.tex; }
+  void present(int width, int height, bool preview, const SeatView& view);
 
   void read_rgba(GLuint texture, int level, int width, int height, std::vector<std::uint8_t>& out);
 
@@ -101,12 +103,13 @@ private:
   Target make_target(int w, int h, GLenum format, int levels = 1);
   void destroy(Target& t);
   void fullscreen(const Target& dst);
+  void set_preview_uniforms(const SeatView& view, float aspect);
 
   std::filesystem::path m_shader_dir;
   int m_size = 0;
   float m_seed = 0.f;
 
-  Program m_sky, m_planet, m_spark, m_down, m_up, m_composite, m_preview_prog;
+  Program m_sky, m_planet, m_spark, m_down, m_up, m_composite, m_preview_prog, m_present;
   Target m_background, m_hdr, m_ldr, m_preview;
   std::vector<Target> m_bloom;
   GLuint m_vao = 0;
