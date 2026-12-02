@@ -1,6 +1,7 @@
 #include "demo_scene.h"
 #include "egl_context.h"
 #include "render/renderer.h"
+#include "render/shader_path.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
@@ -42,7 +43,7 @@ int main(int argc, char** argv)
   float time = 12.f;
   unsigned seed = 7;
   std::string out = ".";
-  std::string shaders = DC_SHADER_DIR;
+  std::string shaders;
   int only = -1;
   bool no_sparks = false, no_planets = false;
   for (int i = 1; i < argc; ++i)
@@ -84,7 +85,7 @@ int main(int argc, char** argv)
   gl::enable_debug_output();
 
   dc::Renderer renderer;
-  if (!renderer.init(size, shaders, float(seed % 97)))
+  if (!renderer.init(size, dc::find_shader_dir(shaders, DC_SHADER_DIR), float(seed % 97)))
     return 1;
 
   auto t0 = std::chrono::steady_clock::now();

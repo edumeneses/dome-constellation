@@ -46,6 +46,12 @@ void PuaraInput::handle(const OscMessage& msg, Controls& controls, const Simulat
 {
   ++m_messages;
   auto parts = split(msg.address);
+  if (parts.size() == 4 && parts[0] == "puara" && parts[1] == "audience" && parts[2] == "meta"
+      && parts[3] == "zones" && !msg.args.empty())
+  {
+    m_zone_count = int(msg.args[0].number());
+    return;
+  }
   if (parts.size() < 4 || parts[0] != "puara" || parts[1] != "audience" || !is_number(parts[2]))
     return;
   std::string key = "puara:" + std::string(parts[2]);
@@ -59,11 +65,31 @@ void PuaraInput::handle(const OscMessage& msg, Controls& controls, const Simulat
       controls.disconnect(key);
     return;
   }
-  if (what == "zone" && !msg.args.empty() && msg.args[0].type == 's')
+  if (what == "zone" && msg.args.size() >= 2)
   {
-    auto it = std::find(m_zones.begin(), m_zones.end(), msg.args[0].s);
-    if (it != m_zones.end())
-      controls.set_team(key, int(it - m_zones.begin()) % int(sim.teams().size()), sim);
+    Player* existing = controls.find(key);
+    int zone = int(msg.args[1].number());
+    if (!existing || existing->zone != zone || !existing->connected)
+      controls.set_zone(key, zone, sim);
+    return;
+  }
+  if (what == "constellation" && parts.size() >= 5 && !msg.args.empty())
+  {
+    Player& p = controls.player(key, sim);
+    p.idle = 0.f;
+    std::string_view control = parts[4];
+    if (control == "aim" && msg.args.size() >= 2)
+    {
+      p.pointer = true;
+      p.aim_yaw = msg.args[0].number();
+      p.aim_pitch = msg.args[1].number();
+    }
+    else if (control == "grab")
+      p.button = msg.args[0].number() > 0.5f;
+    else if (control == "centre" && msg.args[0].number() > 0.5f)
+      p.centre = true;
+    else if (control == "fraction")
+      p.fraction = std::clamp(msg.args[0].number(), 0.05f, 1.f);
     return;
   }
   if (what != "domedoom" && what != "gamepad")

@@ -24,11 +24,24 @@ struct Player
   float cooldown = 0.f;
   float idle = 0.f;
   bool connected = true;
+  int zone = -1;
+  bool pointer = false;
+  bool calibrated = false;
+  bool centre = false;
+  float aim_yaw = 0.f;
+  float aim_pitch = 0.f;
+  float yaw_offset = 0.f;
+  int last_hover = -1;
+  float hover_age = 1e9f;
+  int last_own = -1;
+  float own_age = 1e9f;
 };
 
 struct ControlsConfig
 {
   float cursor_speed_deg = 55.f;
+  float pointer_smoothing = 14.f;
+  float grace_s = 0.35f;
   float cooldown_s = 1.5f;
   float idle_timeout_s = 90.f;
   bool log_sends = false;
@@ -43,6 +56,8 @@ public:
   void disconnect(const std::string& key);
   void update(Simulation& sim, float dt);
   void reset_cursors(const Simulation& sim);
+  void set_zone(const std::string& key, int zone, const Simulation& sim);
+  void remap_teams(const Simulation& sim);
 
   const std::map<std::string, Player>& players() const { return m_players; }
   std::vector<int> humans_per_team(int teams) const;

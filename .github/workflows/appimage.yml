@@ -1,0 +1,143 @@
+name: AppImage
+
+# Builds a Linux x86_64 AppImage of the game on every push and pull request.
+# Pushes to main refresh the "continuous" prerelease, version tags (v*) make a
+# release. The recipe follows domedoom's: linuxdeploy, with PipeWire left to
+# the host (its client library has to match the running daemon).
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  appimage:
+    name: Linux x86_64 AppImage
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF#refs/tags/v}"
+          else
+            VERSION="$(git describe --tags --always)"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ pkg-config file wget \
+            libgl-dev libegl-dev libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev \
+            libxss-dev libxfixes-dev libxrender-dev \
+            libwayland-dev libxkbcommon-dev libdecor-0-dev \
+            libdbus-1-dev libudev-dev \
+            libegl-mesa0 libgl1-mesa-dri
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Smoke test (software OpenGL, no display)
+        continue-on-error: true
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SDL_VIDEO_DRIVER: offscreen
+        run: |
+          mkdir -p smoke
+          ./build/render_still --size 1024 --out smoke
+          ./build/dome_constellation --no-audio --no-puara --dome-size 1024 --seconds 4 --warp 30 --screenshot smoke/game.png
+
+      - name: Install into AppDir
+        run: DESTDIR="$PWD/AppDir" cmake --install build
+
+      - name: Get linuxdeploy
+        run: |
+          wget -q https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          ./linuxdeploy-x86_64.AppImage --appimage-extract > /dev/null
+          echo "$PWD/squashfs-root/usr/bin" >> "$GITHUB_PATH"
+
+      - name: Create AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          VERSION: ${{ steps.ver.outputs.version }}
+          LDAI_OUTPUT: dome-constellation-${{ steps.ver.outputs.version }}-x86_64.AppImage
+        run: |
+          linuxdeploy \
+            --appdir AppDir \
+            --executable AppDir/usr/bin/dome_constellation \
+            --desktop-file AppDir/usr/share/applications/dome-constellation.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/256x256/apps/dome-constellation.png \
+            --exclude-library "libpipewire*" \
+            --exclude-library "libspa-*" \
+            --output appimage
+          ls -l *.AppImage
+
+      - name: Smoke test the AppImage
+        continue-on-error: true
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SDL_VIDEO_DRIVER: offscreen
+        run: |
+          ./dome-constellation-*-x86_64.AppImage --no-audio --no-puara --dome-size 1024 --seconds 3 --screenshot smoke/appimage.png
+
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: dome-constellation-${{ steps.ver.outputs.version }}-x86_64
+          path: dome-constellation-*.AppImage
+          if-no-files-found: error
+
+      - name: Upload smoke test frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-frames
+          path: smoke/
+          if-no-files-found: ignore
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dome-constellation-*.AppImage
+
+      - name: Stage rolling asset
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: cp dome-constellation-*-x86_64.AppImage dome-constellation-continuous-x86_64.AppImage
+
+      - name: Publish rolling release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: continuous
+          prerelease: true
+          make_latest: false
+          name: dome-constellation (rolling build)
+          files: dome-constellation-continuous-x86_64.AppImage
+          body: |
+            Automatic build of the latest commit on `main` (${{ github.sha }}).
+            This prerelease is replaced on every push.
+
+            Requirements: Linux x86_64, OpenGL 4.5, PipeWire (Ubuntu 24.04 and later ship it).
+
+            ```
+            chmod +x dome-constellation-continuous-x86_64.AppImage
+            ./dome-constellation-continuous-x86_64.AppImage --stereo
+            ```

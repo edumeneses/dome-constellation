@@ -6,12 +6,14 @@
 #include "gl/gl.h"
 #include "net/puara_input.h"
 #include "render/renderer.h"
+#include "render/shader_path.h"
 
 #include <SDL3/SDL.h>
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -25,7 +27,7 @@ namespace
 {
 struct Options
 {
-  int teams = 4;
+  int teams = 0;
   int planets_per_team = 5;
   int dome_size = 4096;
   int width = 1024;
@@ -36,7 +38,7 @@ struct Options
   bool fullscreen = false;
   bool bots = true;
   std::uint32_t seed = 0;
-  std::string shaders = DC_SHADER_DIR;
+  std::string shaders;
   int frames = 0;
   float seconds = 0.f;
   bool log_sends = false;
@@ -48,7 +50,7 @@ void usage()
 {
   std::printf(
       "dome_constellation [options]\n"
-      "  --teams N            teams, 2 to 8 (4)\n"
+      "  --teams N|auto       teams, 2 to 8; auto follows the puara zone count (auto, 4 until known)\n"
       "  --planets N          neutral worlds per team (5)\n"
       "  --seed N             map seed (random)\n"
       "  --dome-size N        domemaster resolution (4096)\n"
@@ -82,7 +84,10 @@ bool parse(int argc, char** argv, Options& o)
     std::string a = argv[i];
     auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
     if (a == "--teams")
-      o.teams = std::atoi(next().c_str());
+    {
+      std::string v = next();
+      o.teams = v == "auto" ? 0 : std::atoi(v.c_str());
+    }
     else if (a == "--planets")
       o.planets_per_team = std::atoi(next().c_str());
     else if (a == "--seed")
@@ -222,12 +227,14 @@ int main(int argc, char** argv)
   gl::enable_debug_output();
 
   dc::Renderer renderer;
-  if (!renderer.init(opt.dome_size, opt.shaders, float(opt.seed % 97)))
+  auto shader_dir = dc::find_shader_dir(opt.shaders, DC_SHADER_DIR);
+  std::printf("shaders: %s\n", shader_dir.c_str());
+  if (!renderer.init(opt.dome_size, shader_dir, float(opt.seed % 97)))
     return 1;
   renderer.render_background();
 
   dc::SimConfig sim_config;
-  sim_config.teams = opt.teams;
+  sim_config.teams = opt.teams > 0 ? opt.teams : 4;
   sim_config.planets_per_team = opt.planets_per_team;
   sim_config.seed = opt.seed;
   dc::Simulation sim;
@@ -432,7 +439,20 @@ int main(int argc, char** argv)
     }
 
     if (opt.puara)
+    {
       puara.poll(controls, sim);
+      if (opt.teams == 0 && puara.zone_count() > 0)
+      {
+        int wanted = std::clamp(puara.zone_count(), 2, 8);
+        if (wanted != int(sim.teams().size()))
+        {
+          sim_config.teams = wanted;
+          restart();
+          controls.remap_teams(sim);
+          std::printf("puara reports %d zones: %d teams\n", puara.zone_count(), wanted);
+        }
+      }
+    }
 
     auto now = std::chrono::steady_clock::now();
     float dt = std::min(0.25f, std::chrono::duration<float>(now - last).count());

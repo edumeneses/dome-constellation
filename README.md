@@ -10,10 +10,23 @@ Playable prototype:
 
 - Rendering: planets are ray-traced spheres drawn as small quads in fisheye space (no meshes, no 3D scene), with procedural surfaces (terran, gas giant with optional rings, lava, ice, rock, star), lighting from the zenith star, team halos and ownership rings, unit counts in seven-segment digits, particle fleets, bloom and ACES tone mapping. A full 4096² frame takes about 2.5 ms on an RTX 4080 Super.
 - Game: symmetric maps for 2 to 8 teams, production, fleets on great circles, captures, elimination and victory, bots for teams without players (the game plays itself when nobody is connected).
-- Input: puara-server phones over OSC, SDL3 gamepads, and the mouse for development.
+- Input: puara-server phones over OSC (the `constellation` surface aims with the phone itself), SDL3 gamepads, and the mouse for development.
+- Teams: one per puara-server zone (one QR code per zone), up to 8.
 - Audio: synthesized one-shots on a 32-channel PipeWire stream, one channel per SpatGRIS source, with positions sent as `/spat/serv` (the domedoom format). A stereo monitor mode pans the same sounds for a desk.
 
 Not done yet: NDI and Sh4lt video output (to port from domedoom), moving sound sources for fleets in flight, a team status display, and a crowd voting mode (see "Open questions").
+
+## Download
+
+CI builds an AppImage on every push (`.github/workflows/appimage.yml`). The newest build of `main` is the `continuous` prerelease:
+
+```sh
+gh release download continuous -R edumeneses/dome-constellation
+chmod +x dome-constellation-continuous-x86_64.AppImage
+./dome-constellation-continuous-x86_64.AppImage --stereo
+```
+
+It needs Linux x86_64 with OpenGL 4.5 and the PipeWire client library (Ubuntu 24.04 and later ship it). SDL3 is built in.
 
 ## Build
 
@@ -41,22 +54,38 @@ Mouse: press on one of your worlds, drag, release on a target. The right button 
 
 Every player (phone, gamepad or mouse) has a cursor in their team colour.
 
+With the `constellation` surface on a phone:
+
+- Hold the phone upright, screen toward you, and point its top edge at the dome: the cursor follows.
+- Tap CENTRE (top strip) while pointing at your home world. Phones report a relative heading, so this sets where your cursor sits around the dome. The first reading does the same once on its own.
+- Hold GRAB (middle) on one of your worlds, aim at a target, release to send.
+- The bottom strip picks the send fraction: 25, 50, 75 or 100 %.
+
+With a gamepad, or the `domedoom` and `gamepad` surfaces:
+
 - Move the cursor with the left stick.
 - Hold ✕ (South) on one of your worlds, move to a target, release to send.
 - ○ (East) cancels a drag. L1 and R1 lower and raise the send fraction (the cursor grows with it).
-- A player can send again after 1.5 s.
+
+A player can send again after 1.5 s. Grab and release also accept the world the cursor left less than 0.35 s earlier, because a phone's press and its next aim reading often arrive in the same bridge tick.
 
 Teams without connected players are run by bots unless `--no-bots` is given.
 
 ## puara-server
 
-The game listens for puara-server OSC on UDP 9000 (`--puara-port`). Add the game to `oscDestinations` in `config/puara.yaml` and draw the `domedoom` surface (the `gamepad` surface works too). The game reads:
+The game needs puara-server namespace 0.7.0 or later (per-phone zone and the `constellation` surface). It listens on UDP 9000 (`--puara-port`), which is the default `oscDestinations` entry of `config/puara.yaml`.
 
-- `/puara/audience/<id>/status` to add and remove players,
-- `/puara/audience/<id>/domedoom/stick/left` and `/puara/audience/<id>/domedoom/{south,east,l1,r1}` (same under `gamepad/`),
-- `/puara/audience/<id>/zone s` to put a phone on the team of its zone (zone index in `north, east, south, west` order, modulo the number of teams).
+1. List one zone per team in `config/puara.yaml`, in team order, up to 8. Naming them after the team colours keeps the QR codes readable, for example `zones: [blue, rose, amber, lime]`. The teams are blue, rose, amber, lime, violet, teal, gold and red.
+2. Print one QR code per zone from the dashboard and place each one in its sector of the room.
+3. Pick the `constellation` surface on the dashboard and turn the `surface` stream on.
 
-puara-server does not send the per-phone zone yet. Until it does, new phones are spread over the teams with the fewest players.
+With `--teams auto` (the default) the game plays as many teams as puara-server has zones, from `/puara/audience/meta/zones`. A phone joins the team at its zone's index (`/puara/audience/<id>/zone s i`). A phone without a zone (a plain QR code) joins the team with the fewest players. Teams without players are played by bots.
+
+The game reads:
+
+- `/puara/audience/meta/zones`, `/puara/audience/<id>/status` and `/puara/audience/<id>/zone`, which the bridge repeats every 5 s, so the game can start after the audience,
+- `/puara/audience/<id>/constellation/{aim,grab,centre,fraction}`,
+- `/puara/audience/<id>/domedoom/stick/left` and `/puara/audience/<id>/domedoom/{south,east,l1,r1}` (same under `gamepad/`).
 
 ## Audio and SpatGRIS
 
@@ -97,7 +126,7 @@ The front-at-bottom orientation is the usual domemaster layout. It still has to 
 ## Open questions
 
 - Crowd control: every phone currently commands its team directly, with a cooldown. With hundreds of phones a team vote on routes may play better.
-- Zone names and their order around the room, so that seating matches the team sectors.
+- Team sectors start at azimuth 0 (the front) and go clockwise: with 4 teams, blue sits front right, rose back right, amber back left and lime front left. The QR codes have to be placed to match.
 - Which video path the Satosphère takes from a game today (NDI, Sh4lt or PipeWire).
 
 ## Layout

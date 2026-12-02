@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=dome-constellation
+Comment=Multiplayer capture game rendered for the Satosphère dome
+Exec=dome_constellation
+Icon=dome-constellation
+Categories=Game;StrategyGame;
+Terminal=false
